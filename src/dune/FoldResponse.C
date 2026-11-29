@@ -46,7 +46,7 @@
 //  fScaleFactor is carried over from the flat tree but is not used: the
 //  normalisation is POTWeight (lbl_config/dune/README.md, "Generation").
 //  TNamed objects record the sample, channels, rules, N, nevents, seed,
-//  provenance (git commit, sha256 of the macro, script and response file).
+//  provenance (git commit, sha256 of the macro, script and response file), input (file name).
 //  The output file must not exist (opened with option CREATE).
 // =============================================================================
 
@@ -308,7 +308,7 @@ int FoldResponse(std::string flat_file, std::string out_file, std::string sample
   TNamed("POTWeight", Form("%.9e = N / nevents, interactions per event at 624 kt-MW-yr before oscillation", N / nevents)).Write();
   TNamed("seed", Form("%u", seed)).Write();
   TNamed("provenance", provenance.c_str()).Write();
-  TNamed("input", flat_file.c_str()).Write();
+  TNamed("input", gSystem->BaseName(flat_file.c_str())).Write();
   fout->Close();
   fin->Close();
   fr->Close();

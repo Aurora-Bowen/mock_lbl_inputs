@@ -9,7 +9,7 @@ set -eo pipefail
 [ -n "$working_dir" ] || { echo "working_dir is not set"; exit 1; }
 cd "$working_dir"
 [ -n "$data_dir" ] || { echo "data_dir is not set"; exit 1; }
-command -v root >/dev/null || { echo "[ERROR] root not on PATH (source ~/genie_setup.sh)"; exit 1; }
+command -v root >/dev/null || { echo "[ERROR] root not on PATH"; exit 1; }
 
 # root -q exits with the macro's return value; the macro returns 1 on success
 # (as in scripts/genie/make_covariances.sh).

@@ -1,8 +1,8 @@
 #!/bin/bash
 # GENIE cross-section splines for the DUNE far detector: argon-40 (1000180400),
-# GENIE 3.06.02, tune AR23_20i_00_000, event-generator list Default, no --xml-path.
+# tune AR23_20i_00_000, event-generator list Default, no --xml-path.
 # Modelled on scripts/genie/xsec.sh (same gmkspl call and RUN_INFO logging).
-# Needs gmkspl and gspladd on PATH (source ~/genie_setup.sh).
+# Needs gmkspl and gspladd on PATH.
 #
 #   scripts/dune/xsec.sh [-p PDGS] [-e EMAX] [-n KNOTS] [-s SEED] [-o OUT]
 #   scripts/dune/xsec.sh merge -o OUT IN1.xml,IN2.xml,...
@@ -15,10 +15,9 @@
 #             (data_dir must then be set; otherwise give -o)
 #
 # A RUN_INFO file is written next to OUT (OUT with .xml replaced by .RUN_INFO.txt).
-# One gmkspl run per call; for production run one flavour per job and merge
-# (jobs/xsec_ar23.sbatch in the work area does exactly that).
+# One gmkspl run per call; for production run one flavour per job and merge.
 #
-# Knot spacing (GENIE 3.06.02 source, XSecSplineList::CreateSpline and
+# Knot spacing (GENIE source, XSecSplineList::CreateSpline and
 # GEVGDriver::CreateSplines): for each interaction, gmkspl puts 5 linearly
 # spaced knots below the interaction threshold Ethr (only if Ethr > Emin), one
 # knot on max(Ethr, Emin), and the rest log-spaced up to EMAX; Emin is the
@@ -89,7 +88,7 @@ if [ -z "$OUT" ]; then
   [ -n "$data_dir" ] || { echo "give -o OUT or set data_dir"; exit 1; }
   OUT="$data_dir/dune/xsec/ar23_ar40.xml"
 fi
-command -v gmkspl >/dev/null || { echo "gmkspl not on PATH (source ~/genie_setup.sh)"; exit 1; }
+command -v gmkspl >/dev/null || { echo "gmkspl not on PATH"; exit 1; }
 if [ -e "$OUT" ]; then echo "ERROR: $OUT exists; move it away first"; exit 1; fi
 mkdir -p "$(dirname "$OUT")"
 INFO="${OUT%.xml}.RUN_INFO.txt"

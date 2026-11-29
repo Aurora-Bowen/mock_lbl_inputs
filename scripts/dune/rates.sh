@@ -5,7 +5,8 @@
 #      (the CC list) also gspl2root --event-generator-list <list> -> OUTDIR/xsec_<flavour>_<list>.root
 #   2. unit check: numu tot_cc(10 GeV) / 10 / 40 in [0.6, 0.8] (1e-38 cm^2/GeV/nucleon)
 #   3. src/dune/ExpectedRates.C -> gen/dune/rates.tsv, its output in OUTDIR/rates.log
-# Run from the repository root with GENIE and ROOT set up (source ~/genie_setup.sh):
+# Run from the repository root, with gspl2root and root on PATH and GENIE set to the GENIE
+# directory whose config/ holds the tune files (the standard GENIE environment):
 #
 #   scripts/dune/rates.sh -x SPLINE_XML -d OUTDIR [-s all|xsec|rates]
 #
@@ -15,9 +16,7 @@
 #
 # Every output must be new: the xsec stage refuses to run if any xsec_<flavour>[_<list>].root
 # or .log exists (gspl2root opens an existing file in UPDATE mode), the rates stage if
-# gen/dune/rates.tsv or OUTDIR/rates.log exists. gspl2root reads the full spline file;
-# run the xsec stage on a compute node (inside a Slurm allocation; it refuses otherwise
-# unless ALLOW_NO_SLURM=1).
+# gen/dune/rates.tsv or OUTDIR/rates.log exists. gspl2root reads the full spline file.
 # Environment (both optional; unset = the AR23 production defaults):
 #   genie_tune   GENIE tune passed to gspl2root and recorded in the output  default AR23_20i_00_000
 #   rates_file   output table, relative to the repository root               default gen/dune/rates.tsv
@@ -31,7 +30,7 @@ OUT_TSV=${rates_file:-gen/dune/rates.tsv}
 FLAVOURS=(nue:12 nuebar:-12 numu:14 numubar:-14 nutau:16 nutaubar:-16)
 MANIFEST=gen/dune/samples.txt
 
-usage() { sed -n '7,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '7,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 SPL=""; OUTDIR=""; STAGE=all
 while getopts "x:d:s:h" opt; do
   case $opt in x) SPL=$OPTARG ;; d) OUTDIR=$OPTARG ;; s) STAGE=$OPTARG ;; *) usage ;; esac
@@ -40,6 +39,7 @@ done
 case "$STAGE" in all|xsec|rates) ;; *) usage ;; esac
 [ -f src/dune/ExpectedRates.C ] || { echo "run from the repository root"; exit 2; }
 command -v root >/dev/null || { echo "root not on PATH"; exit 2; }
+[ -n "$GENIE" ] && [ -d "$GENIE/config" ] || { echo "GENIE is not set to a GENIE directory with config/ (needed for the generator lists)"; exit 2; }
 [ -s "$SPL" ] || { echo "ERROR: spline file $SPL missing"; exit 2; }
 [ -s "$MANIFEST" ] || { echo "ERROR: $MANIFEST missing"; exit 2; }
 fname() { case $1 in 12) echo nue;; -12) echo nuebar;; 14) echo numu;; -14) echo numubar;; 16) echo nutau;; -16) echo nutaubar;; esac; }
@@ -78,7 +78,6 @@ unit_check() {
 
 if [ "$STAGE" = all ] || [ "$STAGE" = xsec ]; then
   command -v gspl2root >/dev/null || { echo "gspl2root not on PATH"; exit 2; }
-  [ -n "$SLURM_JOB_ID" ] || [ "${ALLOW_NO_SLURM:-0}" = 1 ] || { echo "ERROR: not inside a Slurm allocation"; exit 2; }
   for fp in "${FLAVOURS[@]}"; do
     f=${fp%%:*}
     for x in "$OUTDIR/xsec_$f.root" "$OUTDIR/xsec_$f.log"; do

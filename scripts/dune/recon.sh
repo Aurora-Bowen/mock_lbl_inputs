@@ -3,7 +3,7 @@
 # response (src/dune/FoldResponse.C):
 #   $data_dir/<stem>_flattree.root -> $data_dir/<stem>_fakerecon.root
 # The DUNE counterpart of scripts/recon.sh + src/FakeRecon.C (HK-specific, not used
-# here). Needs root on PATH (source ~/genie_setup.sh). See lbl_config/dune/README.md,
+# here). Needs root on PATH. See lbl_config/dune/README.md,
 # "Fake reconstruction".
 #
 #   scripts/dune/recon.sh             all samples, in manifest order
@@ -16,7 +16,8 @@
 # With the default table the manifest and table nevents must agree, as before; with another
 # table (e.g. gen/dune/rates_g00b.tsv for tune G00_00b_00_000) only probe pdg and generator
 # list must agree, and nevents is always the manifest count (the events actually generated).
-# The table, its sha256 and the tune named in its header are written into the provenance.
+# The table, its sha256 and the tune named in its header are written into the provenance,
+# and so are the input flat tree's file name and sha256.
 # Existing outputs are never overwritten: the script exits with an error if the
 # fakerecon file exists.
 
@@ -25,7 +26,7 @@ set -eo pipefail
 [ -n "$working_dir" ] || { echo "working_dir is not set"; exit 1; }
 cd "$working_dir"
 [ -n "$data_dir" ] || { echo "data_dir is not set"; exit 1; }
-command -v root >/dev/null || { echo "[ERROR] root not on PATH (source ~/genie_setup.sh)"; exit 1; }
+command -v root >/dev/null || { echo "[ERROR] root not on PATH"; exit 1; }
 
 MANIFEST=gen/dune/samples.txt
 RATES=${rates_file:-gen/dune/rates.tsv}
@@ -105,9 +106,10 @@ for row in "${SEL[@]}"; do
   [ -e "$OUT" ] && { echo "[ERROR] output exists; move it away first: $OUT"; exit 1; }
 
   start_seconds=$(date +%s)
+  SPROV="$PROV; input $(basename "$IN") sha256 $(sha256sum "$IN" | cut -c1-64)"
   # root -q exits with the macro's return value, so the status is ignored and the
   # FOLD_OK line decides.
-  LOGTXT=$(root -l -b -q "$MACRO(\"$IN\",\"$OUT\",\"$NAME\",\"$BEAM\",$FLUX_PDG,$R_N,$NEVENTS,$SEED,\"$RESPONSE\",\"$CHANNELS\",\"$RULES\",\"$PROV\")" 2>&1 || true)
+  LOGTXT=$(root -l -b -q "$MACRO(\"$IN\",\"$OUT\",\"$NAME\",\"$BEAM\",$FLUX_PDG,$R_N,$NEVENTS,$SEED,\"$RESPONSE\",\"$CHANNELS\",\"$RULES\",\"$SPROV\")" 2>&1 || true)
   echo "$LOGTXT" | grep -v '^$' | grep -v '^Processing ' || true
   if ! grep -q '^FOLD_OK ' <<< "$LOGTXT"; then
     echo "[ERROR] FoldResponse failed for $NAME"

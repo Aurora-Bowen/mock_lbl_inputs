@@ -1,8 +1,8 @@
 #!/bin/bash
 # DUNE far-detector GENIE event generation with gevgen, one run per row of
-# gen/dune/samples.txt. Modelled on scripts/genie/gen.sh (HK). Needs gevgen on PATH
-# (source ~/genie_setup.sh) and the official AR23 spline file (lbl_config/dune/README.md,
-# "Splines") in $xsec_file.
+# gen/dune/samples.txt. Modelled on scripts/genie/gen.sh (HK). Needs gevgen and root on
+# PATH and the official AR23 spline file (lbl_config/dune/README.md, "Splines") in
+# $xsec_file.
 #
 #   scripts/dune/gen.sh                      all samples, in manifest order
 #   scripts/dune/gen.sh <sample> [nevents]   one sample, by name or 0-based row index;
@@ -25,7 +25,7 @@ cd "$working_dir" || exit 1
 [ -n "$data_dir" ] || { echo "data_dir is not set"; exit 1; }
 [ -n "$xsec_file" ] || { echo "xsec_file is not set (official AR23 spline file gxspl-NUsmall.xml)"; exit 1; }
 [ -s "$xsec_file" ] || { echo "ERROR: xsec file missing: $xsec_file"; exit 1; }
-command -v gevgen >/dev/null || { echo "gevgen not on PATH (source ~/genie_setup.sh)"; exit 1; }
+command -v gevgen >/dev/null || { echo "gevgen not on PATH (GENIE 3 with the AR23 tune)"; exit 1; }
 command -v root >/dev/null || { echo "root not on PATH"; exit 1; }
 
 MANIFEST=gen/dune/samples.txt

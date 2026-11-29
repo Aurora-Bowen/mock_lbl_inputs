@@ -164,7 +164,7 @@ int SelectFD(std::string beam, std::string output_file, std::string inputs, std:
       ++nrow_ch[ci]; sum_ch[ci] += pw * se; ++nrow_rule[si]; sum_rule[si] += pw * se; ++ntot;
     }
     printf("[INFO] FileIndex %2d: %9lld rows from %s\n", p.first, (long long)n, p.second.c_str());
-    rows_used += Form("%d %lld %s\n", p.first, (long long)n, p.second.c_str());
+    rows_used += Form("%d %lld %s\n", p.first, (long long)n, gSystem->BaseName(p.second.c_str()));
     f->Close(); delete f;
     fout->cd();
   }

@@ -291,7 +291,7 @@ int ExpectedRates(const char *xsec_dir, const char *flux_dir, const char *respon
   fprintf(out, "# POT = %.6g per beam mode (NUTIME = NUBARTIME = 6.5 yr, definitions.inc:3-4; @power = 11.0e20 POT/yr at 1.2 MW, flux/Beam.inc:20,27)\n", POT);
   fprintf(out, "# N_Ar40 = %.6e (LAMASS = 40 kt, definitions.inc:5; 40e9 g * 6.02214076e23 / 39.9623831 g/mol)\n", NAr);
   fprintf(out, "# exposure = %g kt-MW-yr (40 kt x 1.2 MW x (6.5 + 6.5) yr)\n", kt_MW_yr);
-  fprintf(out, "# splines: %s sha256 %s; tune %s; gspl2root tot_cc / tot_nc for Ar40\n", spline, spline_sha, tune);
+  fprintf(out, "# splines: file %s sha256 %s; tune %s; gspl2root tot_cc / tot_nc for Ar40\n", gSystem->BaseName(spline), spline_sha, tune);
   fprintf(out, "# flux: lbl_config/dune/tdr2017/flux/<flux_file> (0.125 GeV bins), parent-flavour histogram <flux_hist>\n");
   fprintf(out, "# N_cc = POT * N_Ar * sum_i Phi_i * 1e-4 * tot_cc(E_i) * 1e-38; N_nc same with tot_nc (Default list only, else 0); N = N_cc + N_nc\n");
   std::string added, indef;

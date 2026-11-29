@@ -3,7 +3,7 @@
 #   $data_dir/fakeselect_FHC.root, $data_dir/fakeselect_RHC.root   src/dune/SelectFD.C
 #   $data_dir/parameters/oscProb/grid_DUNE.root                    src/MakeOscGrid.C
 # The DUNE counterpart of scripts/select.sh + src/FakeSelect.C (HK-specific, not used
-# here). Needs root on PATH (source ~/genie_setup.sh) and every <stem>_fakerecon.root
+# here). Needs root on PATH and every <stem>_fakerecon.root
 # (scripts/dune/recon.sh). See lbl_config/dune/README.md, "Selection files".
 #
 #   scripts/dune/select.sh
@@ -17,7 +17,7 @@ set -eo pipefail
 [ -n "$working_dir" ] || { echo "working_dir is not set"; exit 1; }
 cd "$working_dir"
 [ -n "$data_dir" ] || { echo "data_dir is not set"; exit 1; }
-command -v root >/dev/null || { echo "[ERROR] root not on PATH (source ~/genie_setup.sh)"; exit 1; }
+command -v root >/dev/null || { echo "[ERROR] root not on PATH"; exit 1; }
 
 MANIFEST=gen/dune/samples.txt
 CHANNELS=lbl_config/dune/tdr2017/channels.tsv
