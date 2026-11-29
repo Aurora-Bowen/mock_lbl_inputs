@@ -1,6 +1,79 @@
 # DUNE inputs
 
-Status: work in progress on branch `dune-genie-ar23`.
+Status: work in progress. Far-detector chain: TDR flux and GLoBES response
+(arXiv:2103.04797v2), GENIE AR23 events on argon, GUNDAM oscillation fit.
+
+## Requirements
+
+The scripts do not set up any software. Before running them, put the tools on
+`PATH` and set the variables below, as for the HK scripts (top-level `README.md`).
+
+| what | needed by | how the scripts find it |
+|---|---|---|
+| ROOT (with ACLiC) | every script | `root`, `root-config` on `PATH` |
+| GENIE 3 with the AR23 tune `AR23_20i_00_000` | `rates.sh` (`gspl2root`), `gen.sh` (`gevgen`), `xsec.sh` (`gmkspl`, `gspladd`) | executables on `PATH`; `GENIE` = the GENIE directory whose `config/` holds the tune and generator-list files (`rates.sh` reads `$GENIE/config/...`) |
+| the official GENIE AR23 spline package | `rates.sh` (`-x`), `gen.sh` | downloaded by `scripts/dune/get_xsec.sh`; `gen.sh` reads the file from `xsec_file` |
+| NUISANCE built with GENIE support | `flat.sh` | `PrepareGENIE` and `nuisflat` on `PATH`, in the same GENIE and ROOT environment that generated the events |
+| GUNDAM with NuOscillator (tabulated oscillator library) | the fit, in the `gundam_lbl_config` repository | `gundamFitter` on `PATH`; `NUOSCILLATOR_ROOT` = the NuOscillator installation holding `lib/libTabulatedNuOscillator.so` |
+| curl, sha256sum, tar with bzip2 | `get_xsec.sh` | on `PATH` |
+
+Variables read by the scripts:
+
+| variable | meaning | read by |
+|---|---|---|
+| `working_dir` | this repository | `gen.sh`, `flat.sh`, `recon.sh`, `select.sh`, `make_covariances.sh` |
+| `data_dir` | where the generated files go (a `data_dir` of its own, not the HK one) | the same scripts, and the GUNDAM configuration |
+| `xsec_file` | the spline file `gxspl-NUsmall.xml` of the official package | `gen.sh` |
+| `GENIE` | the GENIE directory with `config/` | `rates.sh` |
+| `genie_tune`, `rates_file` | optional, another tune (see "Selecting the GENIE tune") | `rates.sh`, `gen.sh`, `recon.sh` |
+
+`rates.sh`, `uniform_flux.sh` and `convert_response.sh` run from the repository
+root and take their paths as options. Every script checks what it needs at the
+start and stops with a message that names what is missing. No script submits
+batch jobs; on a cluster, wrap each call in your own job script.
+
+## The chain in order
+
+| step | script | reads | writes |
+|---|---|---|---|
+| 1 | `scripts/dune/get_xsec.sh -d <dir>` | SciSoft index page | `<dir>/genie_xsec-...tar.bz2`, `SHA256SUMS.txt`, the extracted package |
+| 2 | `scripts/dune/rates.sh -x $xsec_file -d <dir>` | spline file, `tdr2017/flux/*_uniform.root`, `gen/dune/samples.txt` | `<dir>/xsec_<flavour>[_CC].root`, `gen/dune/rates.tsv` |
+| 3 | `scripts/dune/gen.sh [sample]` | `gen/dune/samples.txt`, flux, `$xsec_file` | `$data_dir/genie/<sample>/<sample>.ghep.root`, `input-flux.root` |
+| 4 | `scripts/dune/flat.sh [sample]` | GHEP file, `input-flux.root` | `$data_dir/<stem>_flattree.root` |
+| 5 | `scripts/dune/recon.sh [sample]` | flat tree, `gen/dune/rates.tsv`, `tdr2017_response.root`, `channels.tsv`, `rules.tsv` | `$data_dir/<stem>_fakerecon.root` |
+| 6 | `scripts/dune/select.sh` | the 16 fakerecon files | `$data_dir/fakeselect_{FHC,RHC}.root`, `$data_dir/parameters/oscProb/grid_DUNE.root` |
+| 7 | `scripts/dune/make_covariances.sh` | (values in `src/dune/MakeOscCov.C`) | `$data_dir/parameters/oscProb/oscCovDUNE.root` |
+| 8 | GUNDAM, `gundam_lbl_config` repository | `$data_dir/fakeselect_{FHC,RHC}.root`, `$data_dir/parameters/oscProb/{oscCovDUNE,grid_DUNE}.root` | fit output |
+
+`gen/dune/rates.tsv` is committed, so step 2 is needed only to reproduce it or for
+another tune. `scripts/init_data_dir.sh` (shared with HK) makes the
+sub-directories of `$data_dir`, including `parameters/oscProb/`, which steps 6
+and 7 need.
+
+Example, with ROOT, GENIE, NUISANCE (with GENIE) and GUNDAM already on `PATH`:
+
+```bash
+export working_dir=/path/to/mock_lbl_inputs
+export data_dir=/path/to/dune_data
+export GENIE=/path/to/GENIE                    # the directory holding config/
+export NUOSCILLATOR_ROOT=/path/to/NuOscillator # holding lib/libTabulatedNuOscillator.so
+cd $working_dir
+
+scripts/dune/get_xsec.sh -d /path/to/xsec
+export xsec_file=/path/to/xsec/genie_xsec/v3_06_00/NULL/AR2320i00000-k250-e1000/data/gxspl-NUsmall.xml
+# optional: scripts/dune/rates.sh -x $xsec_file -d /path/to/rates_work   (rates.tsv must be moved away first)
+
+scripts/init_data_dir.sh
+for i in $(seq 0 15); do                       # one sample per call; run them as parallel jobs
+  scripts/dune/gen.sh $i && scripts/dune/flat.sh $i
+done
+scripts/dune/recon.sh
+scripts/dune/select.sh
+scripts/dune/make_covariances.sh
+
+cd /path/to/gundam_lbl_config                  # branch dune-fd
+gundamFitter -c config_dune.yaml -d -t 8 -o outputs/dune/prefit/gundamFitter_prefit.root
+```
 
 ## Source
 
@@ -248,8 +321,7 @@ Share of signal events in bins with D_flux > D_ref:
 
 The bound on the relative change of the post-smearing signal efficiencies is
 nevertheless small: D_flux/epsilon averages 1.6-3.8 % and is at most 5.7 % over
-the bins holding 90 % of each signal channel's events. (Work-area report
-`reports/05_flux_choice.md`.)
+the bins holding 90 % of each signal channel's events.
 
 ### nu_tau CC backgrounds
 
@@ -321,19 +393,19 @@ file the package's own `ups` table points to:
 
 `gxspl-NUbig.xml.gz` has 127 targets and the same Ar40 content.
 
-Compatibility. The package is labelled GENIE 3.06.00; our GENIE is 3.06.02.
-Evidence that they are compatible (work-area report `reports/09_official_xsec.md`):
+Compatibility. The package is labelled GENIE 3.06.00; the production used a later
+GENIE 3 release with it. Evidence that they are compatible:
 
 - `gspl2root -p 14 -t 1000180400 --tune AR23_20i_00_000` loads `gxspl-NUsmall.xml`
   with no missing-spline warning and no splines created; it writes 133 graphs for
   nu_mu + Ar40.
 - The official `NievesQELCCPXSec/ZExp` numu + O16 (neutron) spline agrees with the
-  30 knots computed locally with GENIE 3.06.02. The ratio local/official is
+  30 knots computed locally with that release. The ratio local/official is
   0.992-1.015 (mean 0.9998) for E >= 0.3 GeV; it is 0.75-1.03 near threshold
   (0.13-0.28 GeV), where the cross section rises steeply and the local value is a
   500-nucleon Monte Carlo average.
 - `gevgen` with these splines, tune AR23_20i_00_000, the TDR FD FHC `numu_flux`
-  (`,NOWIDTH`, 0-120 GeV) and target Ar40 generated 1000 events in 45 s. It
+  (`,NOWIDTH`, 0-120 GeV) and target Ar40 generated 1000 events. It
   computed no splines on the fly: the log has 0 "Creating cross section spline"
   lines, and `GMCJDriver` only summed the loaded splines. Event types: 747 CC,
   253 NC; 185 QE, 60 MEC, 332 RES, 416 DIS, 7 COH. All 1000 events are
@@ -353,23 +425,19 @@ The spline files are not committed.
 
 ### Fallback: computing splines locally
 
-`scripts/dune/xsec.sh` (GENIE 3.06.02, Ar40, AR23_20i_00_000, Default list;
-defaults: flavours 12,-12,14,-14,16,-16, EMAX 120 GeV, 500 knots) is kept only as
-a fallback:
+`scripts/dune/xsec.sh` (Ar40, AR23_20i_00_000, Default list; defaults: flavours
+12,-12,14,-14,16,-16, EMAX 120 GeV, 500 knots) is kept only as a fallback:
 
 ```bash
-source ~/genie_setup.sh
 scripts/dune/xsec.sh -p 14 -e 120 -n 500 -o <dir>/ar23_ar40_14.xml   # one flavour
 scripts/dune/xsec.sh merge -o <dir>/ar23_ar40.xml <dir>/ar23_ar40_12.xml,<dir>/ar23_ar40_-12.xml,...
 ```
 
 It is not usable as it stands for AR23 on argon. The `NievesQELCCPXSec` (CCQE)
-knot just above threshold (E = 0.133 GeV) did not finish within 90 minutes for
-AR23 x Ar40, while the same knot took 6 s for AR23 x O16 and 0.1 s for
-G18_10b x Ar40 (work-area report `reports/07_knot_timing.md`). Away from
-threshold, one Ar40 CCQE spline with 500 knots up to 120 GeV would take about
-21 CPU hours; the near-threshold knots add at least 20 hours, with no known
-upper bound.
+knot just above threshold (E = 0.133 GeV) is orders of magnitude slower for
+AR23 x Ar40 than for AR23 x O16 or G18_10b x Ar40 and did not finish in our
+tests; away from threshold, one Ar40 CCQE spline with 500 knots up to 120 GeV
+is already a long computation.
 
 ## Expected rates (`gen/dune/rates.tsv`)
 
@@ -408,7 +476,7 @@ flavour given to `gevgen -p`; the flux histogram is that of the parent flavour.
 
 The appearance and nu_tau samples use the `CC` list because `src/FakeRecon.C`
 gives NC events in those samples weight 0: the intrinsic sample on the same
-flux already carries the full NC rate. In GENIE 3.06.02 the AR23 `Default` list
+flux already carries the full NC rate. In GENIE 3 the AR23 `Default` list
 (`config/AR23_20i/TuneGeneratorList.xml`) has eleven generators whose processes
 are weak CC: the nine of the `CC` list (`config/EventGeneratorListAssembler.xml`:
 QEL-CC, RES-CC, DIS-CC, COH-CC-PION, DIS-CC-CHARM, QEL-CC-CHARM, MEC-CC, DFR-CC,
@@ -460,20 +528,19 @@ samples (required 0.7-1.3).
 
 ### Running
 
-    source ~/genie_setup.sh                      # GENIE 3.06.02 and ROOT
-    scripts/dune/rates.sh -x <dir>/gxspl-NUsmall.xml -d <outdir> [-s all|xsec|rates]
+    scripts/dune/rates.sh -x $xsec_file -d <outdir> [-s all|xsec|rates]
 
-The `xsec` stage runs `gspl2root -f <xml> -p <pdg> -t 1000180400 --tune
-AR23_20i_00_000 -e 0.01,120 -l` for the six flavours into
-`<outdir>/xsec_<flavour>.root` (log `.log`), which takes about 25 s each and
-must run on a compute node (the script refuses outside a Slurm allocation);
+It needs `gspl2root` and `root` on `PATH` and `GENIE` set (see "Requirements"). The
+`xsec` stage runs `gspl2root -f <xml> -p <pdg> -t 1000180400 --tune AR23_20i_00_000
+-e 0.01,120 -l` for the six flavours into `<outdir>/xsec_<flavour>.root` (log `.log`),
+and again with `--event-generator-list CC` for the probes of the CC-list samples;
 then it checks that numu `tot_cc`(10 GeV) / 10 / 40 lies in 0.6-0.8
 (1e-38 cm^2/GeV/nucleon; found 0.739). The `rates` stage repeats the unit
 check and runs the macro, which writes `gen/dune/rates.tsv` and prints the
 cross-check. Every output must be new: the script refuses to overwrite the
 xsec files (`gspl2root` would open them in UPDATE mode), `rates.tsv` and
 `<outdir>/rates.log`. The header of `rates.tsv` records POT, N_Ar, exposure,
-the spline path and sha256, the tune, the git commit and the nevents rule.
+the spline file name and sha256, the tune, the git commit and the nevents rule.
 Each `gspl2root` log for a neutrino (not antineutrino) flavour has 2 benign
 `CreateInteractionListStrangeCC` ERROR lines (see "Splines").
 
@@ -534,23 +601,11 @@ Both scripts need `working_dir` (the repository), `data_dir` and, for
 
 ### Environment
 
-`gen.sh` needs GENIE 3.06.02 and ROOT 6.30.04 (`source ~/genie_setup.sh`).
+`gen.sh` needs `gevgen` and `root` on `PATH` (GENIE 3 with the AR23 tune).
 `flat.sh` needs `PrepareGENIE` and `nuisflat` from a NUISANCE build with GENIE
-support in the same GENIE and ROOT environment. The build in
-`~/nuisance_setup.sh` has no GENIE support (no `PrepareGENIE`); the one used is
-in another user's home directory,
-`/home/haowei/projects/nuisance/build-genie/Linux/`, and its `setup.sh` needs,
-in this order,
-
-    source ~/genie_setup.sh
-    source /home/haowei/projects/neut/build/Linux/bin/setup.NEUT.sh
-    source /home/haowei/projects/T2KReWeight/build/Linux/bin/setup.NIWG.sh
-    source /home/haowei/projects/T2KReWeight/build/Linux/bin/setup.T2K.sh
-    source /home/haowei/projects/nuisance/build-genie/Linux/setup.sh
-
-`PrepareGENIE` prints 3 `AlgConfigPool` ERROR lines per run that do not affect
-the output. That build is not under our control: if it changes or disappears,
-`flat.sh` needs another NUISANCE build with GENIE support.
+support, in the same GENIE and ROOT environment that generated the events. A
+NUISANCE build without GENIE support has no `PrepareGENIE`. `PrepareGENIE`
+prints 3 `AlgConfigPool` ERROR lines per run that do not affect the output.
 
 ### Normalisation
 
@@ -567,7 +622,7 @@ rebuilds the cross section from the events, as a sum over interaction modes
 of the per-mode, per-flux-bin average of the selected-process cross section,
 and the result depends on the number of events per bin (empty mode-bin cells
 count 0): on the 10000-event pilots it was 14-15 % below the spline
-flux-averaged cross section (work-area report `reports/11_pilot.md`).
+flux-averaged cross section.
 `src/FakeRecon.C` is HK-specific and is not run on these files.
 
 ### Running
@@ -575,11 +630,10 @@ flux-averaged cross section (work-area report `reports/11_pilot.md`).
     export working_dir=<repository> data_dir=<output dir>
     export xsec_file=<dir>/genie_xsec/v3_06_00/NULL/AR2320i00000-k250-e1000/data/gxspl-NUsmall.xml
     scripts/init_data_dir.sh
-    (source ~/genie_setup.sh; scripts/dune/gen.sh <sample>)
-    (the five setup lines above;  scripts/dune/flat.sh <sample>)
+    scripts/dune/gen.sh <sample>
+    scripts/dune/flat.sh <sample>
 
-One sample per Slurm task; the production array is kept with the work area
-(`jobs/gen_fd_ar23.sbatch`), which records the environment lines.
+One sample per call; the 16 samples are independent and can run as parallel jobs.
 
 ### Selecting the GENIE tune
 
@@ -615,8 +669,7 @@ the gevgen command without running it.
 
 ### Pilot results
 
-10000 events each of `numu_x_numu_fhc` and `numu_x_nutau_fhc`, one Slurm task
-each (work-area reports `11_pilot.md`, `12_production.md`):
+10000 events each of `numu_x_numu_fhc` and `numu_x_nutau_fhc`:
 
 - gevgen exit 0, `gtree` and `FlatTree_VARS` 10000 entries, no spline computed
   on the fly; the gevgen ERROR lines are of the kinds seen with the splines
@@ -633,11 +686,8 @@ each (work-area reports `11_pilot.md`, `12_production.md`):
 - The `Enu_true` spectrum against flux x cross section in 0.5 GeV bins (merged
   from the high-energy end to at least 20 expected events per bin): chi2/ndf
   51.7/61, p = 0.80 (numu) and 93.2/108, p = 0.84 (nu_tau); largest pull 2.7.
-- Speed on one core: gevgen 0.027 s/event (numu Default) and 0.036 s/event
-  (nu_tau CC), peak memory 0.8 GB; `flat.sh` 0.0012 s/event, 0.33 GB. Size per
-  event: GHEP 1.0-1.2 kB, prepared GHEP 1.06-1.2 kB, flat tree 0.42-0.44 kB.
-  The full production (5.39 M events) is about 43 core-hours and 14 GB, the
-  largest sample (`numu_x_numu_fhc`, 1.66 M events) about 13 h.
+- Size per event: GHEP 1.0-1.2 kB, prepared GHEP 1.06-1.2 kB, flat tree
+  0.42-0.44 kB.
 
 ## Fake reconstruction (`src/dune/FoldResponse.C`, `scripts/dune/recon.sh`)
 
@@ -712,9 +762,10 @@ and adds:
 - **Not used.** `fScaleFactor` is carried over from the flat tree and must not be
   used. There is no `OscWeight`.
 - **Metadata.** `TNamed` objects record `sample`, `beam`, `flux_pdg`, `channels`,
-  `rules`, `N`, `nevents`, `POTWeight`, `seed`, `input` and `provenance`. The
-  provenance holds the git commit and the sha256 of the macro, the script, the
-  response file, `channels.tsv` and `rules.tsv`.
+  `rules`, `N`, `nevents`, `POTWeight`, `seed`, `input` (file name of the flat tree)
+  and `provenance`. The provenance holds the git commit and the sha256 of the macro,
+  the script, the response file, `channels.tsv`, `rules.tsv`, the rates table and
+  the input flat tree.
 - **Excluding nu_tau.** The nu_tau channels are ChannelIndex 6, 7, 16, 17, 22, 23,
   28 and 29. Excluding these rows is the switch for comparison with the GLoBES
   configuration (see "nu_tau CC backgrounds").
@@ -734,22 +785,20 @@ no event is out of range.
 
 ### Running
 
-    source ~/genie_setup.sh
     export working_dir=<repository> data_dir=<output dir>
     scripts/dune/recon.sh [sample]      # by name or 0-based manifest row; all if omitted
 
-The script reads the manifest row (stem, `flux_pdg`, `seed`, `nevents`) and the
-`rates.tsv` row (beam, `N`, `nevents`), and checks that they agree. It refuses to
-overwrite an output and prints, per sample:
+It needs `root` on `PATH`. The script reads the manifest row (stem, `flux_pdg`,
+`seed`, `nevents`) and the `rates.tsv` row (beam, `N`, `nevents`), and checks that
+they agree. It refuses to overwrite an output and prints, per sample:
 
 - events read and the number of channels per event;
 - rows written per channel;
 - rows not written and why.
 
-The 16 production samples take 239 s in total on one core and give 2.5 GB of
-fakerecon trees (8,287,467 rows).
+The 16 production samples give 8,287,467 fakerecon rows.
 
-### Closure test (work-area report `reports/15_recon.md`)
+### Closure test
 
 The test ran on all 16 samples, 32 (sample, channel) pairs.
 
@@ -777,27 +826,34 @@ The test ran on all 16 samples, 32 (sample, channel) pairs.
 ## Selection files (`src/dune/SelectFD.C`, `scripts/dune/select.sh`)
 
 `scripts/dune/select.sh` writes what GUNDAM reads. It is the DUNE counterpart of
-`scripts/select.sh` + `src/FakeSelect.C` and of the HK oscillation grid; `src/FakeSelect.C`
-is HK-specific (ring samples) and is not used. It writes:
+`scripts/select.sh` + `src/FakeSelect.C`, which are HK-specific (ring samples) and are
+not used here.
 
-| file | content |
-|---|---|
-| `$data_dir/fakeselect_FHC.root`, `$data_dir/fakeselect_RHC.root` | one tree `FakeSelect` (the HK tree name) per beam mode |
-| `$data_dir/parameters/oscProb/grid_DUNE.root` | `energyBinning`, the true-energy grid of the oscillation dial: `src/MakeOscGrid.C(<file>, 12000, 0.0, 120.0)`, 0.01 GeV bins up to 120 GeV, since the flux reaches 118 GeV |
+**Inputs.** For each beam mode, the `$data_dir/<stem>_fakerecon.root` files of the
+manifest rows (`gen/dune/samples.txt`) whose name ends in `_fhc` / `_rhc`, in manifest
+order (8 per beam mode), plus `tdr2017/channels.tsv` and `tdr2017/rules.tsv`.
 
-### Content
+**Outputs.**
 
-The GLoBES selection is already in the fakerecon rows (one row per event and matched
-channel, `SelEffWeight` = post-smearing efficiency, see "Fake reconstruction").
-`SelectFD.C` therefore copies every row of the fakerecon files of one beam mode into
-`FakeSelect`, in manifest order:
+| file | content | written by |
+|---|---|---|
+| `$data_dir/fakeselect_FHC.root`, `$data_dir/fakeselect_RHC.root` | one tree `FakeSelect` (the HK tree name) per beam mode | `src/dune/SelectFD.C` |
+| `$data_dir/parameters/oscProb/grid_DUNE.root` | histogram `energyBinning`, the true-energy grid of the tabulated oscillation dials: `src/MakeOscGrid.C(<file>, 12000, 0.0, 120.0)`, 0.01 GeV bins from 0 to 120 GeV (the flux reaches 118 GeV) | `src/MakeOscGrid.C` (shared with HK) |
 
-- no row is dropped;
-- no random number is drawn;
-- no oscillation weight is written.
+**What `SelectFD.C` does.** The GLoBES selection is already in the fakerecon rows (one
+row per event and matched channel, `SelEffWeight` = post-smearing efficiency, see "Fake
+reconstruction"). `SelectFD.C` copies every row of the fakerecon files of one beam mode
+into `FakeSelect`:
 
-The inputs are the manifest rows whose name ends in `_fhc` / `_rhc`. The four samples
-are the GLoBES rules:
+- no row is dropped, no random number is drawn, no oscillation weight is written;
+- it checks every row: `isRHC` must match the beam mode, `ChannelIndex` must be a
+  channel of that beam mode, and `SampleIndex` must be the rule of that channel;
+  otherwise it stops;
+- it sets `FileIndex` to the manifest row of the input file and `EventType` to
+  `SampleIndex`.
+
+**`SampleIndex`** is the GLoBES rule of the row's channel (`rules.tsv`), as already
+written by `FoldResponse.C`:
 
 | SampleIndex = EventType | rule | beam |
 |---|---|---|
@@ -806,6 +862,9 @@ are the GLoBES rules:
 | 2 | `nuebar_app` | RHC |
 | 3 | `numubar_dis` | RHC |
 
+In the HK selection files `SampleIndex` is the input-file index; here that is
+**`FileIndex`**, the 0-based manifest row (0-15) of the source sample.
+
 The weight of a row before oscillation is `POTWeight x SelEffWeight`, in events at
 624 kt-MW-yr. GUNDAM applies the oscillation probability by a dial on `Enu_true`.
 
@@ -813,7 +872,7 @@ The weight of a row before oscillation is `POTWeight x SelEffWeight`, in events 
 
 | branch | meaning |
 |---|---|
-| `SampleIndex` (I) | the rule, as above. In the HK file `SampleIndex` is the input-file index; here that is `FileIndex` |
+| `SampleIndex` (I) | the rule, as above |
 | `EventType` (I) | the analysis sample, as HK `EventType` (HK selects samples with `EventType == k`); here equal to `SampleIndex`; the HK value -2 (not selected) does not occur |
 | `FileIndex` (I) | manifest row (0-15) of the source sample |
 | `isRHC` (O), `flux_pdg` (I), `PDGnu` (I), `cc` (B), `Enu_true` (F) | as in the fakerecon tree |
@@ -821,8 +880,8 @@ The weight of a row before oscillation is `POTWeight x SelEffWeight`, in events 
 | `ChannelIndex` (I), `reco_bin` (I), `true_bin` (I), `flat_entry` (L) | as in the fakerecon tree; `flat_entry` aligns rows with GHEP entries |
 
 `TNamed` objects record `beam`, `channels` (ChannelIndex, channel, rule, SampleIndex),
-`rules`, `manifest_rows` (FileIndex, rows, file), `weights` and `provenance`. The
-provenance holds the git commit and the sha256 of the macro, the script,
+`rules`, `manifest_rows` (FileIndex, rows, input file name), `weights` and `provenance`.
+The provenance holds the git commit and the sha256 of the macro, the script,
 `channels.tsv`, `rules.tsv` and every input file.
 
 ### Choices
@@ -832,41 +891,37 @@ provenance holds the git commit and the sha256 of the macro, the script,
   the GLoBES release does not, because its nu_tau cross sections are zero (see "nu_tau CC
   backgrounds"). To compare with the GLoBES configuration, switch them off downstream
   with a weight condition on `PDGnu`. Nothing is dropped here.
-- **Oscillation baseline and density:** 1284.9 km and 2.848 g/cm^3, from
-  `$lengthtab` and `$densitytab` in `tdr2017/globes_config/DUNE_GLoBES.glb:11-12`
-  (arXiv:2006.16043 quotes 1285 km). The GLoBES `@norm` corresponds to 1300 km, so the
-  GLoBES configuration's own rates are 1.0236 times the physical rate computed from the
-  same inputs (work-area report `reports/16_osc_rates.md`).
+- **Oscillation baseline and density** (used by the GUNDAM dials, not by these files):
+  1284.9 km and 2.848 g/cm^3, from `$lengthtab` and `$densitytab` in
+  `tdr2017/globes_config/DUNE_GLoBES.glb:11-12` (arXiv:2006.16043 quotes 1285 km). The
+  GLoBES `@norm` corresponds to 1300 km, so the GLoBES configuration's own rates are
+  1.0236 times the physical rate computed from the same inputs.
 
 ### Running
 
-    source ~/genie_setup.sh
     export working_dir=<repository> data_dir=<directory with the *_fakerecon.root files>
     scripts/dune/select.sh
 
-The script:
+The script needs `root` on `PATH` and `$data_dir/parameters/oscProb/`
+(`scripts/init_data_dir.sh`). It refuses to overwrite any of the three outputs and
+treats exit status 1 of `root -q` as success, as `scripts/genie/make_covariances.sh`
+does.
 
-- refuses to overwrite any of the three outputs;
-- treats exit status 1 of `root -q` as success, as `scripts/genie/make_covariances.sh` does.
+### Results (AR23 production)
 
-For the AR23 production it takes 57 s.
+| file | rows |
+|---|---|
+| `fakeselect_FHC.root` | 5,425,670 |
+| `fakeselect_RHC.root` | 2,861,797 |
 
-### Results (work-area report `reports/17_select.md`)
-
-| file | rows | size |
-|---|---|---|
-| `fakeselect_FHC.root` | 5,425,670 | 66 MB |
-| `fakeselect_RHC.root` | 2,861,797 | 35 MB |
-
-Together these are the 8,287,467 fakerecon rows.
-
-Checks:
+Together these are the 8,287,467 fakerecon rows. Checks:
 
 - **Nothing lost.** Rows and `sum POTWeight x SelEffWeight` per channel equal the
   fakerecon files exactly.
 - **Oscillated rates.** With the oscillation applied per event (NO, delta_CP = 0,
   arXiv:2103.04797 TABLE II), the per-channel and per-rule totals in 0.5-8 GeV equal the
-  step-16 calculation exactly, with and without nu_tau.
+  sum of `POTWeight x SelEffWeight x P(Enu_true)` over the fakerecon rows exactly, with
+  and without nu_tau.
 - **Grid.** Taking the probability at the centre of the event's `grid_DUNE.root` bin
   changes the rule totals by at most 2.1e-5 and any 0.125 GeV reconstructed bin in
   0.5-8 GeV by at most 6.4e-4.
@@ -878,12 +933,19 @@ Checks:
 - **Two rows per event.** An event with both an appearance and a disappearance channel
   is in two rows, one in each rule, as in GLoBES.
 
-## Oscillation parameters (`src/dune/MakeOscCov.C`, `scripts/dune/make_covariances.sh`)
+## Oscillation covariances (`src/dune/MakeOscCov.C`, `scripts/dune/make_covariances.sh`)
 
-`scripts/dune/make_covariances.sh` writes `$data_dir/parameters/oscProb/oscCovDUNE.root`.
-It contains `osc_param_names`, `osc_param_priors` and `osc_param_cov` (diagonal), the
-layout the GUNDAM configuration reads, like `oscCovHK.root` of `MakeOscCov` in
-`src/MakeCovariances.C`. The script refuses to overwrite the output.
+`scripts/dune/make_covariances.sh` runs `src/dune/MakeOscCov.C` and writes
+`$data_dir/parameters/oscProb/oscCovDUNE.root`. It needs `root` on `PATH` and
+`$data_dir/parameters/oscProb/` (`scripts/init_data_dir.sh`), and refuses to overwrite
+the output. The file contains
+
+- `osc_param_names` (TObjArray of TObjString, the 7 parameter names),
+- `osc_param_priors` (TVectorD, the prior values),
+- `osc_param_cov` (TMatrixD, diagonal, sigma^2),
+
+the layout of `oscCovHK.root` (`MakeOscCov` in `src/MakeCovariances.C`). The oscillation
+grid `grid_DUNE.root` next to it is written by `scripts/dune/select.sh`.
 
 All values are from arXiv:2006.16043v2, Table 8 (p. 21), normal ordering. The relative
 uncertainty there is 1/6 of the 3 sigma range.
@@ -906,12 +968,17 @@ uncertainty there is 1/6 of the 3 sigma range.
   use it fixed, with baseline 1284.9 km (`DUNE_GLoBES.glb:11-12`; arXiv:2006.16043 quotes
   1285 km) and electron fraction 0.5.
 
-The GUNDAM configuration is `config_dune.yaml` in the `gundam_lbl_config` repository,
-branch `dune-fd`.
+**Where GUNDAM reads them.** The GUNDAM configuration is `config_dune.yaml` in the
+`gundam_lbl_config` repository, branch `dune-fd`. Its parameter set
+`inputs/dune/parameters/configParSet.yaml` reads this file as
+`parameterDefinitionFilePath: "${data_dir}/parameters/oscProb/oscCovDUNE.root"` and the
+grid as `BINNING_FILE ${data_dir}/parameters/oscProb/grid_DUNE.root`. The prior values
+and prior types (Gaussian or Flat) written in that YAML file take precedence over the
+values in the ROOT file; the sigmas of the Gaussian parameters come from `osc_param_cov`.
 
-**Check of the prefit spectra** (work-area report `reports/18_gundam.md`):
+**Check of the prefit spectra:**
 
-- With NuOscillator v1.3.1 tabulated on `grid_DUNE.root`, GUNDAM reproduces the
+- With NuOscillator tabulated on `grid_DUNE.root`, GUNDAM reproduces the
   oscillated rates of the selection files (NuFast per event, NO, delta_CP = 0). The
   per-sample totals agree within 2e-5 and single bins within 1.2e-3 (0.5-8 GeV).
 - Against the TDR tables (arXiv:2006.16043 Tables 6 and 7, 336 kt-MW-yr, 0.5-10 GeV),
